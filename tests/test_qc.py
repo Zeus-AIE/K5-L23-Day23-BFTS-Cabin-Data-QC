@@ -209,5 +209,110 @@ class Bai3ChecksTest(unittest.TestCase):
         )
 
 
+def _tao_diem_ear_mar(frame, ear_val=0.30, mar_val=0.06):
+    """Tạo điểm mắt (mattrai/matphai) và môi trong (42,44,46,48) có EAR và MAR xác định."""
+    rows = []
+    # mattrai: khoe (14,18) cách nhau 20px; cặp đứng (15,21), (17,19) cao = ear_val * 20
+    # matphai: khoe (22,26) cách nhau 20px; cặp đứng (23,29), (25,27) cao = ear_val * 20
+    dy_e = ear_val * 20.0
+    for base, x0, skel in ((14, 140.0, "mattrai"), (22, 220.0, "matphai")):
+        pts = {
+            base: (x0, 150.0),
+            base + 4: (x0 + 20.0, 150.0),
+            base + 1: (x0 + 6.0, 150.0 - dy_e / 2),
+            base + 7: (x0 + 6.0, 150.0 + dy_e / 2),
+            base + 3: (x0 + 14.0, 150.0 - dy_e / 2),
+            base + 5: (x0 + 14.0, 150.0 + dy_e / 2),
+        }
+        for pid, (x, y) in pts.items():
+            rows.append({
+                "clip": "c1", "frame": str(frame), "group": "F1", "skeleton": skel,
+                "point_id": str(pid), "x": str(x), "y": str(y), "occluded": "0", "outside": "0",
+            })
+    # moitrong: khoe (42,46) cách nhau 40px; giữa (44,48) cao = mar_val * 40
+    dy_m = mar_val * 40.0
+    for pid, (x, y) in (
+        (42, (180.0, 220.0)), (46, (220.0, 220.0)),
+        (44, (200.0, 220.0 - dy_m / 2)), (48, (200.0, 220.0 + dy_m / 2)),
+    ):
+        rows.append({
+            "clip": "c1", "frame": str(frame), "group": "F1", "skeleton": "moitrong",
+            "point_id": str(pid), "x": str(x), "y": str(y), "occluded": "0", "outside": "0",
+        })
+    return rows
+
+
+class DmsChecksTest(unittest.TestCase):
+    def test_todo3_events_frames_invalid_and_overlap(self):
+        frames = []
+        for f in range(120):
+            eye = "closed" if 10 <= f <= 29 else ("open" if f != 5 else "blink_invalid")
+            mouth = "yawn" if 40 <= f <= 75 else "closed"
+            frames.append({
+                "clip": "c1", "frame": str(f), "eye": eye, "mouth": mouth,
+                "head": "front", "gaze": "road", "can_review": "0",
+            })
+        events = [
+            {"row": "2", "clip": "c1", "event": "yawn", "start": "80", "end": "115"},      # lệch -> su_kien_vs_frame
+            {"row": "3", "clip": "c1", "event": "eyes_closed", "start": "10", "end": "28"},
+            {"row": "4", "clip": "c1", "event": "eyes_closed", "start": "20", "end": "35"},  # chồng + có eye=open
+            {"row": "5", "clip": "c1", "event": "eyes_closed", "start": "0", "end": "4"},    # quá ngắn -> bỏ qua ở TODO-3
+        ]
+        lot = {"frames": {"c1": frames}, "events": {"c1": events}}
+        with patch.object(qc, "FLAGS", []):
+            qc.todo3_dms_su_kien_vs_frame(lot)
+            got = {(f["quy_tac"], f["vi_tri"]) for f in qc.FLAGS}
+        self.assertIn(("gia_tri_khong_hop_le", "5-5"), got)
+        self.assertIn(("chong_lan", "20-28"), got)
+        self.assertIn(("su_kien_vs_frame", "80-115"), got)
+        self.assertIn(("su_kien_vs_frame", "20-35"), got)
+        self.assertIn(("frame_thieu_su_kien", "40-75"), got)
+        self.assertNotIn(("su_kien_vs_frame", "0-4"), got)
+
+    def test_todo4_ear_per_clip_and_glasses_control(self):
+        frames_a, frames_b = [], []
+        diem = defaultdict(list)
+        for f in range(40):
+            # Clip A: mắt mở EAR=0.30, đoạn 10..16 ghi open nhưng EAR=0.05 -> phải cờ
+            frames_a.append({"clip": "ca", "frame": str(f), "eye": "open", "mouth": "closed", "head": "front", "gaze": "road"})
+            diem[("ca", f)] = _tao_diem_ear_mar(f, ear_val=0.05 if 10 <= f <= 16 else 0.30)
+            # Clip B (đeo kính): mắt mở EAR=0.19 ổn định -> KHÔNG được cờ
+            frames_b.append({"clip": "cb", "frame": str(f), "eye": "open", "mouth": "closed", "head": "front", "gaze": "road"})
+            diem[("cb", f)] = _tao_diem_ear_mar(f, ear_val=0.19)
+        lot = {"frames": {"ca": frames_a, "cb": frames_b}, "diem": diem}
+        with patch.object(qc, "FLAGS", []):
+            qc.todo4_dms_ear(lot)
+            got = [(f["doi_tuong"], f["quy_tac"], f["vi_tri"]) for f in qc.FLAGS]
+        self.assertEqual(got, [("ca", "ear_vs_nhan", "10-16")])
+
+    def test_tuychon_mar_and_scenario(self):
+        frames_yawn, frames_talk = [], []
+        diem = defaultdict(list)
+        for f in range(40):
+            # Clip 1: MAR=0.95 đoạn 10..24 nhưng mouth=closed -> mar_vs_nhan
+            frames_yawn.append({"clip": "c1", "frame": str(f), "eye": "open", "mouth": "closed", "head": "front", "gaze": "road"})
+            diem[("c1", f)] = _tao_diem_ear_mar(f, mar_val=0.95 if 10 <= f <= 24 else 0.06)
+            # Clip 2: đang nói (MAR=0.28) -> không cờ mar_vs_nhan
+            frames_talk.append({"clip": "c2", "frame": str(f), "eye": "open", "mouth": "talk", "head": "front", "gaze": "road"})
+            diem[("c2", f)] = _tao_diem_ear_mar(f, mar_val=0.28)
+        lot = {
+            "frames": {"c1": frames_yawn, "c2": frames_talk},
+            "diem": diem,
+            "events": {"c1": [], "c2": []},
+            "manifest": [
+                {"file": "c1.mp4", "scenario": "DMS-01"},
+                {"file": "c2.mp4", "scenario": "DMS-05"},
+            ],
+            "kich_ban": {
+                "DMS-01": {"su_kien_ky_vong": "yawn=2"},
+                "DMS-05": {"su_kien_ky_vong": "-"},
+            },
+        }
+        with patch.object(qc, "FLAGS", []):
+            qc.tuychon_dms_mar_kich_ban(lot)
+            got = {(f["doi_tuong"], f["quy_tac"], f["vi_tri"]) for f in qc.FLAGS}
+        self.assertEqual(got, {("c1", "mar_vs_nhan", "10-24"), ("c1", "lech_kich_ban", "")})
+
+
 if __name__ == "__main__":
     unittest.main()
