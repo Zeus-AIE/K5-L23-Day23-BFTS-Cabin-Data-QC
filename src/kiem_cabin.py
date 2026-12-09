@@ -199,7 +199,45 @@ def todo7_bai4_pose(L):
     - dưới 6 điểm Visible mà scope khác UNCERTAIN_SCOPE (khi còn mốc đầu 1–5);
     - L/R theo ảnh: x(7) < x(6) và x(13) < x(12). KHÔNG kiểm cổ tay: khoanh tay là hợp lệ.
     """
-    pass
+    ten = L["ten_lop"]
+    for img, anns in L["anh"].items():
+        for ann in anns:
+            if ten[ann["category_id"]] != "person":
+                continue
+
+            ann_id = int(ann["id"])
+            points = L["pose"].get(ann_id, {})
+            if not points:
+                flag("oms", img, f"ann={ann_id}", "thieu_pose", "cao", "Bài 4",
+                     "person không có dòng pose nào")
+                continue
+
+            occ_out = [point for point, row in points.items()
+                       if row["occluded"] == "1" and row["outside"] == "1"]
+            if occ_out:
+                flag("oms", img, f"ann={ann_id}", "pose_occ_out", "cao", "Bài 4",
+                     "điểm vừa occluded vừa outside: " + ",".join(map(str, sorted(occ_out))))
+
+            visible = {
+                point for point, row in points.items()
+                if row["x"] != "" and row["y"] != ""
+                and row["occluded"] == "0" and row["outside"] == "0"
+            }
+            scope_uncertain = any(row["scope"] == "UNCERTAIN_SCOPE" for row in points.values())
+            if (len(visible) < NGUONG_POSE_VISIBLE
+                    and visible.intersection(MOC_DAU)
+                    and not scope_uncertain):
+                flag("oms", img, f"ann={ann_id}", "pose_thieu_scope", "cao", "Bài 4",
+                     f"chỉ có {len(visible)} điểm Visible dù còn mốc đầu 1–5")
+
+            bi_dao = []
+            for left, right, name in ((7, 6, "vai 7/6"), (13, 12, "hông 13/12")):
+                if (left in visible and right in visible
+                        and float(points[left]["x"]) >= float(points[right]["x"])):
+                    bi_dao.append(name)
+            if bi_dao:
+                flag("oms", img, f"ann={ann_id}", "pose_dao_lr", "cao", "Bài 4",
+                     "đảo trái/phải theo ảnh: " + ", ".join(bi_dao))
 
 # =====================================================================
 # TUỲ CHỌN (+)
@@ -218,7 +256,30 @@ def tuychon_oms_nang_cao(L):
     """(+) seat theo hông (trung điểm pose 12–13 nằm trong vùng ghế nào, so_do_ghe.json);
     belt=fastened mà hai vai không Visible; person nằm trong box child_seat nhưng khác seat;
     child_seat không có trẻ -> ứng viên 'ghế trống hay thiếu nhãn trẻ' (mức thấp, phải mở ảnh)."""
-    pass
+    ten = L["ten_lop"]
+    for img, anns in L["anh"].items():
+        for ann in anns:
+            if ten[ann["category_id"]] != "person":
+                continue
+
+            points = L["pose"].get(int(ann["id"]), {})
+            hips = (points.get(12), points.get(13))
+            if any(row is None or row["x"] == "" or row["y"] == ""
+                   or row["occluded"] != "0" or row["outside"] != "0"
+                   for row in hips):
+                continue
+
+            x = sum(float(row["x"]) for row in hips) / 2
+            y = sum(float(row["y"]) for row in hips) / 2
+            seat_from_hips = next(
+                (seat for seat, box in L["vung_ghe"].items()
+                 if box[0] <= x <= box[2] and box[1] <= y <= box[3]),
+                None,
+            )
+            seat_label = ann.get("attributes", {}).get("seat")
+            if seat_from_hips and seat_label and seat_from_hips != seat_label:
+                flag("oms", img, f"ann={ann['id']}", "seat_theo_hong", "tb", "Bài 4",
+                     f"seat={seat_label}, trung điểm hông nằm trong {seat_from_hips}")
 
 def tuychon_bai3_vi_tri(L):
     """(+) điểm ngoài hộp mặt; skeleton nhảy > 10% bề rộng mặt giữa hai frame;

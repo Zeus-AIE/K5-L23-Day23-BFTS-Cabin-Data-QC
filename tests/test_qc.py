@@ -71,6 +71,87 @@ class GradingTest(unittest.TestCase):
 
 
 class StudentToolsTest(unittest.TestCase):
+    @staticmethod
+    def pose_row(point, x, y, occluded="0", outside="0", scope=""):
+        return {
+            "point": str(point), "x": str(x), "y": str(y),
+            "occluded": occluded, "outside": outside, "scope": scope,
+        }
+
+    def test_pose_checks_missing_sparse_occluded_and_reversed_points(self):
+        sparse = {point: self.pose_row(point, point, point) for point in range(1, 6)}
+        uncertain = {
+            point: self.pose_row(point, point, point, scope="UNCERTAIN_SCOPE")
+            for point in range(1, 6)
+        }
+        reversed_pose = {
+            point: self.pose_row(point, 100 - point, point)
+            for point in range(1, 18)
+        }
+        reversed_pose[6] = self.pose_row(6, 10, 6)
+        reversed_pose[7] = self.pose_row(7, 20, 7)
+        reversed_pose[12] = self.pose_row(12, 30, 12)
+        reversed_pose[13] = self.pose_row(13, 20, 13)
+        reversed_pose[14] = self.pose_row(14, 86, 14, occluded="1", outside="1")
+        # Crossed wrists are valid and must not trigger the left/right check.
+        reversed_pose[10] = self.pose_row(10, 10, 10)
+        reversed_pose[11] = self.pose_row(11, 20, 11)
+        hips_reversed = {
+            point: self.pose_row(point, 100 - point, point)
+            for point in range(1, 18)
+        }
+        hips_reversed[6] = self.pose_row(6, 6, 6, occluded="1")
+        hips_reversed[12] = self.pose_row(12, 30, 12)
+        hips_reversed[13] = self.pose_row(13, 40, 13)
+        people = [{"id": ann_id, "category_id": 1} for ann_id in range(1, 6)]
+        data = {
+            "ten_lop": {1: "person"},
+            "anh": {7: people},
+            "pose": {2: sparse, 3: uncertain, 4: reversed_pose, 5: hips_reversed},
+        }
+
+        with patch.object(qc, "FLAGS", []):
+            qc.todo7_bai4_pose(data)
+            by_ann = {}
+            for item in qc.FLAGS:
+                by_ann.setdefault(item["vi_tri"], set()).add(item["quy_tac"])
+
+        self.assertEqual(by_ann["ann=1"], {"thieu_pose"})
+        self.assertEqual(by_ann["ann=2"], {"pose_thieu_scope"})
+        self.assertNotIn("ann=3", by_ann)
+        self.assertEqual(by_ann["ann=4"], {"pose_occ_out", "pose_dao_lr"})
+        self.assertEqual(by_ann["ann=5"], {"pose_dao_lr"})
+
+    def test_optional_hip_seat_rule_flags_only_visible_mismatch(self):
+        people = [
+            {"id": 1, "category_id": 1, "attributes": {"seat": "S2"}},
+            {"id": 2, "category_id": 1, "attributes": {"seat": "S1"}},
+        ]
+        pose = {
+            1: {
+                12: self.pose_row(12, 20, 20),
+                13: self.pose_row(13, 40, 40),
+            },
+            2: {
+                12: self.pose_row(12, 200, 200),
+                13: self.pose_row(13, 220, 220),
+            },
+        }
+        data = {
+            "ten_lop": {1: "person"},
+            "anh": {9: people},
+            "pose": pose,
+            "vung_ghe": {"S1": [0, 0, 100, 100]},
+        }
+
+        with patch.object(qc, "FLAGS", []):
+            qc.tuychon_oms_nang_cao(data)
+            flags = list(qc.FLAGS)
+
+        self.assertEqual([(item["doi_tuong"], item["vi_tri"], item["quy_tac"])
+                          for item in flags],
+                         [("9", "ann=1", "seat_theo_hong")])
+
     def test_missing_age_can_be_reported_alongside_duplicate_seat(self):
         with patch.object(qc, "FLAGS", []):
             qc.oms_bai1_co_ban({"ten_lop": {1: "person"}, "anh": {1: [

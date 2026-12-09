@@ -1,0 +1,5 @@
+ma_issue,phan,doi_tuong,vi_tri,anh_cat_hoac_toa_do,bai_phien_ban_dieu_khoan,quyet_dinh,viec_can_lam,nguoi_xu_ly,quy_tac_script,ghi_chu
+I-001,oms,23,ann=160,"lo/CAB-B01/oms/anh/oms_0023.jpg; pose 6,7,12,13","Bài 4 · Day 22 · Pose 17 điểm; L là bên trái ảnh",loi_that,kiểm tra và sửa thứ tự trái/phải theo ảnh,Nguyễn Thế Phách,pose_dao_lr,đã xem ảnh có overlay pose
+I-002,oms,26,ann=180,"lo/CAB-B01/oms/anh/oms_0026.jpg; pose point 14","Bài 4 · Day 22 · Pose 17 điểm; không đồng thời Occluded và Outside",loi_that,xác minh và sửa trạng thái Occluded/Outside,Nguyễn Thế Phách,pose_occ_out,đã xem ảnh có overlay pose
+I-003,oms,28,ann=194,"lo/CAB-B01/oms/anh/oms_0028.jpg; pose points 1-5","Bài 4 · Day 22 · Pose 17 điểm; scope khi dưới 6 điểm Visible",loi_that,bổ sung pose hoặc gán scope phù hợp theo guideline,Nguyễn Thế Phách,pose_thieu_scope,đã xem ảnh có overlay pose
+I-004,oms,31,ann=206,"lo/CAB-B01/oms/anh/oms_0031.jpg; pose_points.csv không có person_ann_id=206","Bài 4 · Day 22 · Pose 17 điểm",loi_that,bổ sung skeleton cho person ann=206,Nguyễn Thế Phách,thieu_pose,đã xem ảnh có overlay pose
