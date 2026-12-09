@@ -515,5 +515,96 @@ class DmsChecksTest(unittest.TestCase):
         self.assertEqual(got, {("c1", "mar_vs_nhan", "10-24"), ("c1", "lech_kich_ban", "")})
 
 
+class HoSoChecksTest(unittest.TestCase):
+    def test_todo1_consent_checks_and_synthetic_control(self):
+        phieu_ok = {
+            "consent_id": "C001", "person_id": "P001", "phien_ban": "v2",
+            "muc_dich": "1", "du_lieu": "1", "thoi_han": "1", "rut_lai": "1",
+            "lien_he": "1", "don_vi": "1", "nguoi_tick": "nguoi_tham_gia",
+            "trang_thai": "hieu_luc", "ngay_rut": "",
+        }
+        lot = {
+            "manifest": [
+                {"file": "ok.mp4", "person_id": "P001", "source": "real", "consent_id": "C001"},
+                {"file": "syn_01.png", "person_id": "", "source": "synth", "consent_id": ""},
+                {"file": "missing.mp4", "person_id": "P002", "source": "real", "consent_id": ""},
+                {"file": "ghost.mp4", "person_id": "P003", "source": "real", "consent_id": "C999"},
+                {"file": "wrong_p.mp4", "person_id": "P004", "source": "real", "consent_id": "C001"},
+                {"file": "withdrawn.mp4", "person_id": "P005", "source": "real", "consent_id": "C005"},
+                {"file": "missing_tick.mp4", "person_id": "P006", "source": "real", "consent_id": "C006"},
+                {"file": "staff_tick.mp4", "person_id": "P007", "source": "real", "consent_id": "C007"},
+            ],
+            "phieu": {
+                "C001": phieu_ok,
+                "C005": {**phieu_ok, "consent_id": "C005", "person_id": "P005", "trang_thai": "da_rut"},
+                "C006": {**phieu_ok, "consent_id": "C006", "person_id": "P006", "rut_lai": "0"},
+                "C007": {**phieu_ok, "consent_id": "C007", "person_id": "P007", "nguoi_tick": "nhan_vien"},
+            },
+        }
+        with patch.object(qc, "FLAGS", []):
+            qc.todo1_hoso_phieu(lot)
+            got = {(f["doi_tuong"], f["quy_tac"]) for f in qc.FLAGS}
+        self.assertEqual(got, {
+            ("missing.mp4", "thieu_phieu"),
+            ("ghost.mp4", "phieu_khong_ton_tai"),
+            ("wrong_p.mp4", "phieu_sai_nguoi"),
+            ("withdrawn.mp4", "phieu_khong_hop_le"),
+            ("missing_tick.mp4", "phieu_khong_hop_le"),
+            ("staff_tick.mp4", "phieu_khong_hop_le"),
+        })
+
+    def test_todo2_splits_and_coverage_matrix(self):
+        lot = {
+            "manifest": [
+                {"file": "r1.mp4", "person_id": "P001", "source": "real", "light": "ngay"},
+                {"file": "r2.mp4", "person_id": "P001", "source": "real", "light": "ngay"},
+                {"file": "r3.mp4", "person_id": "P002", "source": "real", "light": "ham"},
+                {"file": "s1.png", "person_id": "", "source": "synth", "light": "ham"},
+                {"file": "s2.png", "person_id": "", "source": "synth", "light": "ham"},
+            ],
+            "chia_tap": {
+                "r1.mp4": "train", "r2.mp4": "test", "r3.mp4": "train",
+                "s1.png": "test", "s2.png": "train",
+            },
+            "nguoi": {
+                "P001": {"person_id": "P001", "phu_kien": "kinh"},
+                "P002": {"person_id": "P002", "phu_kien": "kinh"},
+            },
+            "muc_tieu": {"muc_tieu_moi_o": 2, "hang": ["kinh"], "cot": ["ngay", "ham"]},
+        }
+        with patch.object(qc, "FLAGS", []):
+            qc.todo2_hoso_chia_tap_ma_tran(lot)
+            got = {(f["doi_tuong"], f["vi_tri"], f["quy_tac"]) for f in qc.FLAGS}
+        self.assertEqual(got, {
+            ("s1.png", "split", "synth_trong_test"),
+            ("P001", "split", "ro_ri_nguoi"),
+            ("ma_tran", "kinh|ham", "o_thieu"),
+        })
+
+    def test_identity_basic_and_advanced_with_gps_trap_control(self):
+        lot = {
+            "manifest": [
+                {"file": "Nguyen_Van_An.mp4", "ghi_chu": ""},
+                {"file": "cab_01.mp4", "ghi_chu": "GPS 21.0285,105.8542 bãi thử"},
+                {"file": "tran.thi.binh_dms03.mp4", "ghi_chu": ""},
+                {"file": "cab_02.mp4", "ghi_chu": "bãi thử 21.0131, 105.7768"},
+                {"file": "cab_03.mp4", "ghi_chu": "xe 30A-512.34, cửa trái"},
+                {"file": "cab_04.mp4", "ghi_chu": "GPS tắt, không lưu vị trí"},
+                {"file": "cab_05.mp4", "ghi_chu": "tốc độ 30.5 km/h, không lỗi"},
+            ],
+        }
+        with patch.object(qc, "FLAGS", []):
+            qc.hoso_danh_tinh_co_ban(lot)
+            qc.tuychon_danh_tinh_nang_cao(lot)
+            got = {(f["doi_tuong"], f["vi_tri"], f["quy_tac"]) for f in qc.FLAGS}
+        self.assertEqual(got, {
+            ("Nguyen_Van_An.mp4", "file", "danh_tinh_ten"),
+            ("cab_01.mp4", "ghi_chu", "danh_tinh_gps"),
+            ("tran.thi.binh_dms03.mp4", "file", "danh_tinh_ten_nang_cao"),
+            ("cab_02.mp4", "ghi_chu", "danh_tinh_gps_nang_cao"),
+            ("cab_03.mp4", "ghi_chu", "danh_tinh_bien_so"),
+        })
+
+
 if __name__ == "__main__":
     unittest.main()
