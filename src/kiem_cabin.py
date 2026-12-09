@@ -25,7 +25,7 @@ from collections import Counter, defaultdict
 
 from cabin_chuan import (GIA_TRI, SU_KIEN, SO_FRAME_TOI_THIEU, SKELETON, EAR_DIEM, GHE,
                          THUOC_TINH_PERSON, CAP_POSE, MOC_DAU, NGUONG_POSE_VISIBLE,
-                         doc_csv, ear_mat, mar, runs, doc_coco)
+                         doc_csv, ear_mat, mar, runs, doc_coco, kc)
 
 FLAGS = []
 def flag(phan, doi_tuong, vi_tri, quy_tac, muc, bai, chi_tiet):
@@ -173,6 +173,16 @@ def todo4_dms_ear(L):
     """
     pass
 
+def _cap_dao_lr_bai3(pts):
+    """Trả về tên các skeleton bị đảo trái/phải theo trục x của ảnh ở một frame."""
+    dao = set()
+    for trai, phai in (("mattrai", "matphai"), ("longmaytrai", "longmayphai")):
+        xt = [pts[p][0] for p in SKELETON[trai] if p in pts]
+        xp = [pts[p][0] for p in SKELETON[phai] if p in pts]
+        if xt and xp and statistics.mean(xt) >= statistics.mean(xp):
+            dao.update((trai, phai))
+    return dao
+
 def todo5_bai3_cau_truc(L):
     """TODO-5 (Bài 3, Facial Landmark 50). Với mỗi (clip, frame):
     - Point ID lặp trong group; skeleton thiếu hẳn (mọi điểm của skeleton không có dòng nào);
@@ -181,7 +191,47 @@ def todo5_bai3_cau_truc(L):
       longmaytrai (0–4) nhỏ hơn longmayphai (5–9).
     Gộp các frame liền nhau bằng gop_frame() để báo theo đoạn.
     """
-    pass
+    for clip in sorted(L["frames"]):
+        trung_theo_f = {}
+        thieu_theo_skel = defaultdict(list)
+        occ_out_theo_f = {}
+        dao_theo_f = {}
+        for fr in L["frames"][clip]:
+            f = int(fr["frame"])
+            dong = L["diem"][(clip, f)]
+            theo_nhom = defaultdict(list)
+            skels_co = set()
+            oo = []
+            for p in dong:
+                theo_nhom[p["group"]].append(int(p["point_id"]))
+                skels_co.add(p["skeleton"])
+                if p["occluded"] == "1" and p["outside"] == "1":
+                    oo.append(int(p["point_id"]))
+            pid_trung = sorted({pid for pids in theo_nhom.values()
+                                for pid, n in Counter(pids).items() if n > 1})
+            if pid_trung:
+                trung_theo_f[f] = pid_trung
+            for s in SKELETON:
+                if s not in skels_co:
+                    thieu_theo_skel[s].append(f)
+            if oo:
+                occ_out_theo_f[f] = sorted(oo)
+            dao = _cap_dao_lr_bai3(diem_dung_duoc(L, clip, f))
+            if dao:
+                dao_theo_f[f] = sorted(dao)
+
+        for a, b in gop_frame(trung_theo_f):
+            pids = sorted({p for f in range(a, b + 1) for p in trung_theo_f.get(f, ())})
+            flag("dms", clip, f"{a}-{b}", "trung_point_id", "cao", "Bài 3", f"lặp point_id {pids}")
+        for s, fs in thieu_theo_skel.items():
+            for a, b in gop_frame(fs):
+                flag("dms", clip, f"{a}-{b}", "thieu_skeleton", "cao", "Bài 3", f"thiếu skeleton {s}")
+        for a, b in gop_frame(occ_out_theo_f):
+            pids = sorted({p for f in range(a, b + 1) for p in occ_out_theo_f.get(f, ())})
+            flag("dms", clip, f"{a}-{b}", "occ_va_out", "cao", "Bài 3", f"vừa occluded vừa outside: {pids}")
+        for a, b in gop_frame(dao_theo_f):
+            nhom = sorted({s for f in range(a, b + 1) for s in dao_theo_f.get(f, ())})
+            flag("dms", clip, f"{a}-{b}", "dao_trai_phai", "cao", "Bài 3", f"đảo trái/phải ảnh: {','.join(nhom)}")
 
 def todo6_bai2_mat_na(L):
     """TODO-6 (Bài 2, mặt nạ dây an toàn; category 'seatbelt', attributes part/seat).
@@ -284,7 +334,69 @@ def tuychon_oms_nang_cao(L):
 def tuychon_bai3_vi_tri(L):
     """(+) điểm ngoài hộp mặt; skeleton nhảy > 10% bề rộng mặt giữa hai frame;
     thứ tự dọc mắt < mũi < miệng (mức thấp: mặt ngửa với camera táp-lô là hợp lệ)."""
-    pass
+    for clip in sorted(L["frames"]):
+        ngoai_hop_theo_f = {}
+        nhay_theo_skel = defaultdict(list)
+        thu_tu_doc_f = []
+        # Theo dõi 2 frame gần nhất để bỏ qua nhịp hồi về baseline sau 1 frame nhảy đơn lẻ
+        prev = prev2 = None
+        prev_dao = set()
+        prev_nhay = set()
+        for fr in L["frames"][clip]:
+            f = int(fr["frame"])
+            x1, y1, x2, y2 = (float(fr[k]) for k in ("face_x1", "face_y1", "face_x2", "face_y2"))
+            fw = x2 - x1
+            pts = diem_dung_duoc(L, clip, f)
+            trong_hop = {pid: xy for pid, xy in pts.items() if x1 <= xy[0] <= x2 and y1 <= xy[1] <= y2}
+            ngoai = sorted(pid for pid in pts if pid not in trong_hop)
+            if ngoai:
+                ngoai_hop_theo_f[f] = ngoai
+
+            dao = _cap_dao_lr_bai3(pts)
+            cur_nhay = set()
+            if prev is not None and f - prev[0] == 1 and fw > 0:
+                prev_f, prev_pts = prev
+                for s, pids in SKELETON.items():
+                    if s in dao or s in prev_dao:
+                        continue
+                    chung = [p for p in pids if p in trong_hop and p in prev_pts]
+                    if not chung:
+                        continue
+                    do_nhay = statistics.median(kc(trong_hop[p], prev_pts[p]) for p in chung)
+                    if do_nhay > 0.10 * fw:
+                        quay_lai = False
+                        if s in prev_nhay and prev2 is not None and f - prev2[0] == 2:
+                            chung2 = [p for p in pids if p in trong_hop and p in prev2[1]]
+                            if chung2 and statistics.median(kc(trong_hop[p], prev2[1][p]) for p in chung2) <= 0.10 * fw:
+                                quay_lai = True
+                        if not quay_lai:
+                            nhay_theo_skel[s].append(f)
+                            cur_nhay.add(s)
+
+            eye_y = [trong_hop[p][1] for p in SKELETON["mattrai"] + SKELETON["matphai"] if p in trong_hop]
+            nose_y = [trong_hop[p][1] for p in SKELETON["songmui"] if p in trong_hop]
+            mouth_y = [trong_hop[p][1] for p in SKELETON["moingoai"] + SKELETON["moitrong"] if p in trong_hop]
+            ey = statistics.mean(eye_y) if eye_y else None
+            ny = statistics.mean(nose_y) if nose_y else None
+            my = statistics.mean(mouth_y) if mouth_y else None
+            if ((ey is not None and ny is not None and ey >= ny and fr["head"] != "up")
+                    or (ny is not None and my is not None and ny >= my)
+                    or (ey is not None and my is not None and ey >= my)):
+                thu_tu_doc_f.append(f)
+
+            prev2 = prev
+            prev = (f, trong_hop)
+            prev_dao = dao
+            prev_nhay = cur_nhay
+
+        for a, b in gop_frame(ngoai_hop_theo_f):
+            pids = sorted({p for f in range(a, b + 1) for p in ngoai_hop_theo_f.get(f, ())})
+            flag("dms", clip, f"{a}-{b}", "diem_ngoai_hop", "tb", "Bài 3", f"điểm ngoài hộp mặt: {pids}")
+        for s, fs in nhay_theo_skel.items():
+            for a, b in gop_frame(fs):
+                flag("dms", clip, f"{a}-{b}", "nhay_diem", "tb", "Bài 3", f"skeleton {s} nhảy > 10% bề rộng mặt")
+        for a, b in gop_frame(thu_tu_doc_f):
+            flag("dms", clip, f"{a}-{b}", "thu_tu_doc", "thap", "Bài 3", "thứ tự dọc mắt < mũi < miệng bất thường")
 
 # =====================================================================
 def main():
