@@ -290,5 +290,125 @@ class Bai3ChecksTest(unittest.TestCase):
         )
 
 
+class Bai2AndOmsAdvancedTest(unittest.TestCase):
+    @staticmethod
+    def _pose_row(point, x, y, occluded="0", outside="0", scope=""):
+        return {
+            "point": str(point), "x": str(x), "y": str(y),
+            "occluded": occluded, "outside": outside, "scope": scope,
+        }
+
+    def test_todo6_detects_missing_mask_hand_cover_and_overlap_with_controls(self):
+        # Image 1: person #1 fastened missing diagonal (only lap #2); person #3 fastened with occluded shoulders (skipped here)
+        # Image 2: person #10 wrist 10 inside diagonal #11; person #12 crossed wrists in gap of split 2-poly diagonal #13
+        # Image 3: two overlapping lap masks #20 & #21 (>30%), plus normal diagonal #22 + lap #20 (~10%)
+        data = {
+            "coco": {"images": [
+                {"id": 1, "width": 200, "height": 200},
+                {"id": 2, "width": 200, "height": 200},
+                {"id": 3, "width": 200, "height": 200},
+            ]},
+            "ten_lop": {1: "person", 2: "child_seat", 4: "seatbelt"},
+            "anh": {
+                1: [
+                    {"id": 1, "category_id": 1, "bbox": [10, 10, 60, 80],
+                     "attributes": {"seat": "S1", "age": "adult", "belt": "fastened"}},
+                    {"id": 2, "category_id": 4, "bbox": [15, 70, 50, 10],
+                     "segmentation": [[15, 70, 65, 70, 65, 80, 15, 80]],
+                     "attributes": {"part": "lap", "seat": "S1"}},
+                    {"id": 3, "category_id": 1, "bbox": [110, 10, 60, 80],
+                     "attributes": {"seat": "S2", "age": "adult", "belt": "fastened"}},
+                ],
+                2: [
+                    {"id": 10, "category_id": 1, "bbox": [10, 10, 60, 80],
+                     "attributes": {"seat": "S1", "age": "adult", "belt": "fastened"}},
+                    {"id": 11, "category_id": 4, "bbox": [20, 20, 40, 60],
+                     "segmentation": [[20, 20, 60, 20, 60, 80, 20, 80]],
+                     "attributes": {"part": "diagonal", "seat": "S1"}},
+                    {"id": 12, "category_id": 1, "bbox": [110, 10, 60, 80],
+                     "attributes": {"seat": "S2", "age": "adult", "belt": "fastened"}},
+                    # Split diagonal mask cut around wrist at (140, 50)
+                    {"id": 13, "category_id": 4, "bbox": [120, 20, 40, 60],
+                     "segmentation": [
+                         [120, 20, 160, 20, 160, 40, 120, 40],
+                         [120, 60, 160, 60, 160, 80, 120, 80],
+                     ],
+                     "attributes": {"part": "diagonal", "seat": "S2"}},
+                ],
+                3: [
+                    {"id": 20, "category_id": 4, "bbox": [20, 100, 100, 20],
+                     "segmentation": [[20, 100, 120, 100, 120, 120, 20, 120]],
+                     "attributes": {"part": "lap", "seat": "S1"}},
+                    {"id": 21, "category_id": 4, "bbox": [25, 100, 100, 20],
+                     "segmentation": [[25, 100, 125, 100, 125, 120, 25, 120]],
+                     "attributes": {"part": "lap", "seat": "S1"}},
+                    {"id": 22, "category_id": 4, "bbox": [20, 10, 15, 105],
+                     "segmentation": [[20, 10, 35, 10, 35, 115, 20, 115]],
+                     "attributes": {"part": "diagonal", "seat": "S1"}},
+                ],
+            },
+            "pose": {
+                1: {6: self._pose_row(6, 55, 20), 7: self._pose_row(7, 25, 20)},
+                3: {6: self._pose_row(6, 155, 20, occluded="1"), 7: self._pose_row(7, 125, 20, occluded="1")},
+                10: {6: self._pose_row(6, 55, 20), 7: self._pose_row(7, 25, 20), 10: self._pose_row(10, 40, 50)},
+                12: {6: self._pose_row(6, 155, 20), 7: self._pose_row(7, 125, 20), 10: self._pose_row(10, 140, 50)},
+            },
+        }
+        with patch.object(qc, "FLAGS", []):
+            qc.todo6_bai2_mat_na(data)
+            got = [(f["doi_tuong"], f["vi_tri"], f["quy_tac"], f["muc"]) for f in qc.FLAGS]
+        self.assertEqual(
+            set(got),
+            {
+                ("1", "ann=1", "thieu_mat_na", "cao"),
+                ("2", "ann=11;10", "mat_na_phu_tay", "cao"),
+                ("3", "ann=20;21", "mat_na_trung", "cao"),
+            },
+        )
+
+    def test_oms_advanced_belt_and_child_seat_rules(self):
+        data = {
+            "ten_lop": {1: "person", 2: "child_seat"},
+            "anh": {
+                1: [
+                    # Chest occluded -> belt_khong_can_cu
+                    {"id": 1, "category_id": 1, "bbox": [10, 10, 50, 70],
+                     "attributes": {"seat": "S4", "age": "adult", "belt": "fastened"}},
+                    # Legs occluded, shoulders visible -> valid control (no flag)
+                    {"id": 2, "category_id": 1, "bbox": [100, 10, 50, 70],
+                     "attributes": {"seat": "S5", "age": "adult", "belt": "fastened", "occluded": True}},
+                ],
+                2: [
+                    # Child in child_seat but wrong seat -> ghe_tre_lech (must NOT also trigger ghe_tre_khong_tre)
+                    {"id": 10, "category_id": 2, "bbox": [50, 50, 80, 120], "attributes": {"seat": "S4"}},
+                    {"id": 11, "category_id": 1, "bbox": [55, 65, 70, 90],
+                     "attributes": {"seat": "S5", "age": "child", "belt": "unknown"}},
+                    # Empty child_seat -> ghe_tre_khong_tre (muc=thap)
+                    {"id": 12, "category_id": 2, "bbox": [200, 50, 80, 120], "attributes": {"seat": "S3"}},
+                    # Valid child_seat with matching child -> no flag
+                    {"id": 13, "category_id": 2, "bbox": [350, 50, 80, 120], "attributes": {"seat": "S5"}},
+                    {"id": 14, "category_id": 1, "bbox": [355, 65, 70, 90],
+                     "attributes": {"seat": "S5", "age": "child", "belt": "unknown"}},
+                ],
+            },
+            "pose": {
+                1: {6: self._pose_row(6, 45, 20, occluded="1"), 7: self._pose_row(7, 20, 20, occluded="1")},
+                2: {6: self._pose_row(6, 135, 20), 7: self._pose_row(7, 110, 20)},
+            },
+            "vung_ghe": {},
+        }
+        with patch.object(qc, "FLAGS", []):
+            qc.tuychon_oms_nang_cao(data)
+            got = [(f["doi_tuong"], f["vi_tri"], f["quy_tac"], f["muc"]) for f in qc.FLAGS]
+        self.assertEqual(
+            set(got),
+            {
+                ("1", "ann=1", "belt_khong_can_cu", "tb"),
+                ("2", "ann=11;10", "ghe_tre_lech", "tb"),
+                ("2", "ann=12", "ghe_tre_khong_tre", "thap"),
+            },
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

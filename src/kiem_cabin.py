@@ -22,6 +22,8 @@ chạy thử trên dòng sai cố ý và dòng đúng trước khi tin; không d
 """
 import argparse, csv, json, math, os, re, statistics
 from collections import Counter, defaultdict
+import numpy as np
+from PIL import Image, ImageDraw
 
 from cabin_chuan import (GIA_TRI, SU_KIEN, SO_FRAME_TOI_THIEU, SKELETON, EAR_DIEM, GHE,
                          THUOC_TINH_PERSON, CAP_POSE, MOC_DAU, NGUONG_POSE_VISIBLE,
@@ -233,6 +235,42 @@ def todo5_bai3_cau_truc(L):
             nhom = sorted({s for f in range(a, b + 1) for s in dao_theo_f.get(f, ())})
             flag("dms", clip, f"{a}-{b}", "dao_trai_phai", "cao", "Bài 3", f"đảo trái/phải ảnh: {','.join(nhom)}")
 
+def _diem_pose_visible(row):
+    """Kiểm tra một điểm pose có tọa độ và ở trạng thái Visible."""
+    return (row is not None and row.get("x", "") != "" and row.get("y", "") != ""
+            and row.get("occluded") == "0" and row.get("outside") == "0")
+
+def _kich_thuoc_anh(L, img, anns):
+    """Lấy (width, height) của image_id từ COCO; dự phòng nếu dữ liệu thử thiếu mục images."""
+    for info in L.get("coco", {}).get("images", ()):
+        if info["id"] == img:
+            return int(info["width"]), int(info["height"])
+    mx, my = 1, 1
+    for a in anns:
+        for poly in a.get("segmentation", ()):
+            for i in range(0, len(poly) - 1, 2):
+                mx = max(mx, int(math.ceil(poly[i])) + 2)
+                my = max(my, int(math.ceil(poly[i + 1])) + 2)
+    return mx, my
+
+def _ve_mat_na(ann, w, h):
+    """Vẽ tất cả polygon của một annotation mặt nạ ra mảng bool (h, w)."""
+    im = Image.new("L", (w, h), 0)
+    dr = ImageDraw.Draw(im)
+    for poly in ann.get("segmentation", ()):
+        if len(poly) >= 6:
+            pts = [(poly[i], poly[i + 1]) for i in range(0, len(poly) - 1, 2)]
+            dr.polygon(pts, fill=1)
+    return np.asarray(im, dtype=bool)
+
+def _tam_trong_hop(con_bbox, cha_bbox):
+    """Kiểm tra tâm của con_bbox [x, y, w, h] nằm trong cha_bbox [x, y, w, h]."""
+    if not con_bbox or not cha_bbox:
+        return False
+    cx, cy = con_bbox[0] + con_bbox[2] / 2, con_bbox[1] + con_bbox[3] / 2
+    return (cha_bbox[0] <= cx <= cha_bbox[0] + cha_bbox[2]
+            and cha_bbox[1] <= cy <= cha_bbox[1] + cha_bbox[3])
+
 def todo6_bai2_mat_na(L):
     """TODO-6 (Bài 2, mặt nạ dây an toàn; category 'seatbelt', attributes part/seat).
     - person belt=fastened mà ghế đó không có mặt nạ part=diagonal;
@@ -240,7 +278,64 @@ def todo6_bai2_mat_na(L):
     - hai mặt nạ trùng nhau > 30% diện tích mặt nạ nhỏ hơn.
     Gợi ý: vẽ polygon ra ảnh nhị phân bằng PIL.ImageDraw.polygon rồi so pixel (numpy).
     """
-    pass
+    ten = L["ten_lop"]
+    for img, anns in sorted(L["anh"].items()):
+        persons = [a for a in anns if ten[a["category_id"]] == "person"]
+        belts = [a for a in anns if ten[a["category_id"]] == "seatbelt"]
+        diags = [b for b in belts if b.get("attributes", {}).get("part") == "diagonal"]
+        diag_seats = {b.get("attributes", {}).get("seat") for b in diags if b.get("attributes", {}).get("seat")}
+
+        # 1) person belt=fastened thiếu mặt nạ dây chéo (loại trừ ca che cả hai vai hoặc đã có mask chéo nằm ngay trên bbox do sai nhãn seat)
+        for p in persons:
+            at = p.get("attributes", {})
+            if at.get("belt") != "fastened":
+                continue
+            seat = at.get("seat")
+            if seat in diag_seats:
+                continue
+            if any(_tam_trong_hop(d.get("bbox"), p.get("bbox")) for d in diags):
+                continue
+            pose = L["pose"].get(int(p["id"]), {})
+            if pose and not _diem_pose_visible(pose.get(6)) and not _diem_pose_visible(pose.get(7)):
+                continue
+            flag("oms", img, f"ann={p['id']}", "thieu_mat_na", "cao", "Bài 2",
+                 f"ghế {seat or '?'} belt=fastened nhưng thiếu mặt nạ diagonal")
+
+        if not belts:
+            continue
+
+        w, h = _kich_thuoc_anh(L, img, anns)
+        masks = {b["id"]: _ve_mat_na(b, w, h) for b in belts}
+
+        # 2) cổ tay (pose 10, 11) Visible nằm trong mặt nạ dây chéo
+        for p in persons:
+            pose = L["pose"].get(int(p["id"]), {})
+            co_tay = [
+                (pt, int(round(float(pose[pt]["x"]))), int(round(float(pose[pt]["y"]))))
+                for pt in (10, 11) if _diem_pose_visible(pose.get(pt))
+            ]
+            if not co_tay:
+                continue
+            for d in diags:
+                mask = masks[d["id"]]
+                trung_pt = [pt for pt, x, y in co_tay if 0 <= x < w and 0 <= y < h and mask[y, x]]
+                if trung_pt:
+                    flag("oms", img, f"ann={d['id']};{p['id']}", "mat_na_phu_tay", "cao", "Bài 2",
+                         f"mặt nạ diagonal #{d['id']} phủ cổ tay pose {','.join(map(str, trung_pt))} của person #{p['id']}")
+
+        # 3) hai mặt nạ trùng nhau > 30% diện tích mặt nạ nhỏ hơn
+        for i in range(len(belts)):
+            for j in range(i + 1, len(belts)):
+                a, b = belts[i], belts[j]
+                ma, mb = masks[a["id"]], masks[b["id"]]
+                min_area = min(int(ma.sum()), int(mb.sum()))
+                if min_area <= 0:
+                    continue
+                inter = int(np.logical_and(ma, mb).sum())
+                ty_le = inter / min_area
+                if ty_le > 0.30:
+                    flag("oms", img, f"ann={a['id']};{b['id']}", "mat_na_trung", "cao", "Bài 2",
+                         f"hai mặt nạ #{a['id']} và #{b['id']} trùng {ty_le:.1%} (>30% diện tích mặt nạ nhỏ hơn)")
 
 def todo7_bai4_pose(L):
     """TODO-7 (Bài 4, pose 17 điểm, L = trái ảnh = số lẻ).
@@ -307,16 +402,23 @@ def tuychon_oms_nang_cao(L):
     belt=fastened mà hai vai không Visible; person nằm trong box child_seat nhưng khác seat;
     child_seat không có trẻ -> ứng viên 'ghế trống hay thiếu nhãn trẻ' (mức thấp, phải mở ảnh)."""
     ten = L["ten_lop"]
-    for img, anns in L["anh"].items():
-        for ann in anns:
-            if ten[ann["category_id"]] != "person":
-                continue
+    for img, anns in sorted(L["anh"].items()):
+        persons = [a for a in anns if ten[a["category_id"]] == "person"]
+        child_seats = [a for a in anns if ten[a["category_id"]] == "child_seat"]
 
+        for ann in persons:
+            at = ann.get("attributes", {})
             points = L["pose"].get(int(ann["id"]), {})
+
+            # 1) belt=fastened mà hai vai (pose 6, 7) không Visible
+            if at.get("belt") == "fastened" and points:
+                if not _diem_pose_visible(points.get(6)) and not _diem_pose_visible(points.get(7)):
+                    flag("oms", img, f"ann={ann['id']}", "belt_khong_can_cu", "tb", "Bài 1",
+                         f"seat={at.get('seat', '?')} belt=fastened nhưng hai vai 6,7 không Visible")
+
+            # 2) seat theo hông (trung điểm pose 12–13)
             hips = (points.get(12), points.get(13))
-            if any(row is None or row["x"] == "" or row["y"] == ""
-                   or row["occluded"] != "0" or row["outside"] != "0"
-                   for row in hips):
+            if any(not _diem_pose_visible(row) for row in hips):
                 continue
 
             x = sum(float(row["x"]) for row in hips) / 2
@@ -326,10 +428,27 @@ def tuychon_oms_nang_cao(L):
                  if box[0] <= x <= box[2] and box[1] <= y <= box[3]),
                 None,
             )
-            seat_label = ann.get("attributes", {}).get("seat")
+            seat_label = at.get("seat")
             if seat_from_hips and seat_label and seat_from_hips != seat_label:
                 flag("oms", img, f"ann={ann['id']}", "seat_theo_hong", "tb", "Bài 4",
                      f"seat={seat_label}, trung điểm hông nằm trong {seat_from_hips}")
+
+        # 3) person nằm trong box child_seat nhưng khác seat & 4) child_seat không có trẻ
+        for cs in child_seats:
+            cs_seat = cs.get("attributes", {}).get("seat")
+            co_tre = False
+            for p in persons:
+                p_at = p.get("attributes", {})
+                p_seat = p_at.get("seat")
+                trong_ghe = _tam_trong_hop(p.get("bbox"), cs.get("bbox"))
+                if trong_ghe and cs_seat and p_seat and p_seat != cs_seat:
+                    flag("oms", img, f"ann={p['id']};{cs['id']}", "ghe_tre_lech", "tb", "Bài 1",
+                         f"person #{p['id']} nằm trong child_seat #{cs['id']} ({cs_seat}) nhưng seat={p_seat}")
+                if p_at.get("age") == "child" and ((cs_seat and p_seat == cs_seat) or trong_ghe):
+                    co_tre = True
+            if not co_tre:
+                flag("oms", img, f"ann={cs['id']}", "ghe_tre_khong_tre", "thap", "Bài 1",
+                     f"child_seat #{cs['id']} ({cs_seat or '?'}) không có person age=child — mở ảnh xác nhận")
 
 def tuychon_bai3_vi_tri(L):
     """(+) điểm ngoài hộp mặt; skeleton nhảy > 10% bề rộng mặt giữa hai frame;
