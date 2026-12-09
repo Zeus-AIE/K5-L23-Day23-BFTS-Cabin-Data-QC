@@ -63,6 +63,15 @@ dms,cab_1005,141-146,su_kien_qua_ngan,cao,DMS,dòng 8: eyes_closed 6 frame
 oms,3,ann=15;18,trung_ghe,cao,Bài 1,"ghế S5: ['adult', 'adult']"
 oms,9,ann=51,tre_ghe_lai,cao,Bài 1,TRE O GHE LAI
 oms,12,ann=85,thieu_thuoc_tinh,cao,Bài 1,THIEU belt
+dms,cab_1001,286-348,su_kien_vs_frame,cao,DMS,dòng 3 yawn chỉ có 3/63 frame mouth=yawn
+dms,cab_1001,226-288,frame_thieu_su_kien,cao,DMS,mouth=yawn liên tục 63 frame nhưng thiếu sự kiện yawn
+dms,cab_1003,230-277,frame_thieu_su_kien,cao,DMS,eye=closed liên tục 48 frame nhưng thiếu sự kiện eyes_closed
+dms,cab_1004,300-304,gia_tri_khong_hop_le,cao,DMS,nhãn ngoài GIA_TRI: gaze=
+dms,cab_1004,70-109,su_kien_vs_frame,cao,DMS,dòng 6 eyes_closed có 18/40 frame eye=open
+dms,cab_1007,156-185,chong_lan,cao,DMS,eyes_closed chồng nhau (dòng 9: 150-185 và dòng 10: 156-194)
+dms,cab_1007,156-194,su_kien_vs_frame,cao,DMS,dòng 10 eyes_closed có 6/39 frame eye=open
+dms,cab_1003,154-171,ear_vs_nhan,tb,DMS×Bài 3,"eye=open nhưng EAR < 45% trung vị clip: mattrai (<0.094, med=0.210)"
+dms,cab_1004,92-109,ear_vs_nhan,tb,DMS×Bài 3,"eye=open nhưng EAR < 45% trung vị clip: matphai (<0.136, med=0.303), mattrai (<0.134, med=0.298)"
 dms,cab_1002,30-60,dao_trai_phai,cao,Bài 3,"đảo trái/phải ảnh: longmayphai,longmaytrai,matphai,mattrai"
 dms,cab_1005,200-209,trung_point_id,cao,Bài 3,lặp point_id [20]
 dms,cab_1006,20-80,thieu_skeleton,cao,Bài 3,thiếu skeleton longmayphai
@@ -74,6 +83,10 @@ oms,23,ann=160,pose_dao_lr,cao,Bài 4,"đảo trái/phải theo ảnh: vai 7/6, 
 oms,26,ann=180,pose_occ_out,cao,Bài 4,điểm vừa occluded vừa outside: 14
 oms,28,ann=194,pose_thieu_scope,cao,Bài 4,chỉ có 5 điểm Visible dù còn mốc đầu 1–5
 oms,31,ann=206,thieu_pose,cao,Bài 4,person không có dòng pose nào
+dms,cab_1003,,lech_kich_ban,thap,DMS,"kịch bản DMS-03 kỳ vọng {'eyes_closed': 2}, thực tế {'eyes_closed': 1}"
+dms,cab_1005,,lech_kich_ban,thap,DMS,"kịch bản DMS-05 kỳ vọng -, thực tế {'eyes_closed': 1}"
+dms,cab_1007,,lech_kich_ban,thap,DMS,"kịch bản DMS-07 kỳ vọng {'eyes_closed': 1}, thực tế {'eyes_closed': 2}"
+dms,cab_1008,124-175,mar_vs_nhan,tb,DMS×Bài 3,"MAR cao >= 0.50 (52 frame, med=0.95) nhưng mouth != yawn"
 oms,3,ann=18,seat_theo_hong,tb,Bài 4,"seat=S5, trung điểm hông nằm trong S4"
 oms,10,ann=63,ghe_tre_khong_tre,thap,Bài 1,child_seat #63 (S3) không có person age=child — mở ảnh xác nhận
 oms,15,ann=107,seat_theo_hong,tb,Bài 4,"seat=S5, trung điểm hông nằm trong S4"

@@ -12,7 +12,7 @@
    - Bổ sung kiểm thử các trường hợp trên trong `tests/test_qc.py`. Chạy `python -m unittest discover -s tests -p test_qc.py`: **12/12 test pass**.
 2. **Kiểm chứng trên CAB-B01 và xác nhận cờ bằng ảnh overlay**:
    - Script phát hiện `pose_dao_lr` tại ảnh 23, ann=160; `pose_occ_out` tại ảnh 26, ann=180; `pose_thieu_scope` tại ảnh 28, ann=194; và `thieu_pose` tại ảnh 31, ann=206.
-   - Đã mở ảnh bằng `src/xem.py oms` và ghi bốn issue này vào `ket-qua/issue_list.csv` (I-001 đến I-004), kèm ảnh nguồn, annotation và điểm cần kiểm.
+   - Đã mở ảnh bằng `src/xem.py oms` và ghi bốn issue này vào `ket-qua/issue_list.csv` (I-007 đến I-010), kèm ảnh nguồn, annotation và điểm cần kiểm.
 3. **Hỗ trợ quy tắc tùy chọn `seat_theo_hong`** trong `tuychon_oms_nang_cao`: tính trung điểm pose 12–13, so với vùng ghế từ `so_do_ghe.json`, rồi đối chiếu seat đã gán. Trên CAB-B01, quy tắc tạo 3 cờ ứng viên; đây là cờ cần mở ảnh xác nhận, không phải kết luận tự động.
 
 ## Điều rút ra
