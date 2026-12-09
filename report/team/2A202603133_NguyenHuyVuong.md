@@ -16,15 +16,15 @@
    - Không báo nhầm ca đối chứng đeo kính `cab_9002` (`ear_thap_do_kinh`, trung vị EAR lúc mở ~0.21) và ca đeo khẩu trang `cab_9004` (`khau_trang_outside`).
 3. **Xác nhận cờ DMS trên lô chấm `lo/CAB-B01`**:
    - Chạy `src/kiem_cabin.py lo/CAB-B01` tạo **15 cờ DMS** thuộc phần phụ trách (`1 end_nho_hon_start`, `1 su_kien_qua_ngan`, `3 su_kien_vs_frame`, `2 frame_thieu_su_kien`, `1 gia_tri_khong_hop_le`, `1 chong_lan`, `2 ear_vs_nhan`, `1 mar_vs_nhan`, `3 lech_kich_ban`).
-   - Đã mở trực tiếp **9 frame** bằng `src/xem.py dms`, xác nhận toàn bộ **9/9 là `loi_that`**, lưu ảnh minh chứng `ket-qua/issue/I-007_cab_1002_f195.png` … `I-015_cab_1008_f150.png` và ghi đầy đủ `I-007`..`I-015` vào `ket-qua/issue_list.csv`.
+   - Đã mở trực tiếp **9 frame** bằng `src/xem.py dms`, xác nhận toàn bộ **9/9 là `loi_that`**, lưu ảnh minh chứng `ket-qua/issue/I-011_cab_1002_f195.png` … `I-019_cab_1008_f150.png` và ghi đầy đủ `I-011`..`I-019` vào `ket-qua/issue_list.csv`.
    - Đối chứng thêm mẫu hợp lệ nói chuyện `cab_1005` (`DMS-05`, MAR `talk` tối đa `0.29`): script `mar_vs_nhan` (ngưỡng `0.50`) cho **0 cờ nhầm**.
    - Hoàn thiện tệp tự chấm Ô 5 tại `local/tu_cham_2A202603133.csv` (nộp riêng trên LMS).
 
 ## Điều rút ra
 
-1. **Ca "cờ đúng nhưng sửa khác chỗ" (`I-013`, `cab_1003` f154–171, `ear_vs_nhan`)**:
-   - Script gắn cờ `ear_vs_nhan` chỉ ở riêng `mattrai` (`EAR < 0.094`, tức < 45% trung vị `0.210` của người đeo kính). Khi mở frame `f162` bằng `xem.py dms`, cả hai mắt tài xế đều **mở rõ** (`eye=open` là đúng), nhưng tròng kính bên trái ảnh có vệt lóa trắng khiến các điểm landmark `mattrai` (14–21) bị sụp gần nhau. Khác hẳn với `I-014` (`cab_1004` f100, cả hai mắt đều nhắm kín nhưng ghi `eye=open`), ca `I-013` phải giữ nguyên nhãn `eye=open` và sửa tọa độ landmark Bài 3. Điều này khẳng định nguyên tắc: **cờ chỉ là câu hỏi, bắt buộc mở video rồi mới quyết định sửa nhãn hay sửa điểm**.
+1. **Ca "cờ đúng nhưng sửa khác chỗ" (`I-017`, `cab_1003` f154–171, `ear_vs_nhan`)**:
+   - Script gắn cờ `ear_vs_nhan` chỉ ở riêng `mattrai` (`EAR < 0.094`, tức < 45% trung vị `0.210` của người đeo kính). Khi mở frame `f162` bằng `xem.py dms`, cả hai mắt tài xế đều **mở rõ** (`eye=open` là đúng), nhưng tròng kính bên trái ảnh có vệt lóa trắng khiến các điểm landmark `mattrai` (14–21) bị sụp gần nhau. Khác hẳn với `I-018` (`cab_1004` f100, cả hai mắt đều nhắm kín nhưng ghi `eye=open`), ca `I-017` phải giữ nguyên nhãn `eye=open` và sửa tọa độ landmark Bài 3. Điều này khẳng định nguyên tắc: **cờ chỉ là câu hỏi, bắt buộc mở video rồi mới quyết định sửa nhãn hay sửa điểm**.
 2. **Tầm quan trọng của ngưỡng thích nghi theo clip và phân tách lỗi sự kiện**:
-   - Người đeo kính (`cab_9002`, `cab_1003`) có trung vị EAR lúc mở chỉ ~0.21 so với ~0.30 ở người không đeo kính; nếu dùng ngưỡng cứng 0.20 sẽ báo nhầm hàng loạt. Tương tự ở MAR, người nói chuyện (`cab_1005`, `talk`) có MAR tới `0.29`, còn ngáp thật (`cab_1008`, `I-015`) có MAR ~`0.95`, nên ngưỡng `0.50` liên tục ≥ 10 frame lọc sạch tiếng ồn nói chuyện.
+   - Người đeo kính (`cab_9002`, `cab_1003`) có trung vị EAR lúc mở chỉ ~0.21 so với ~0.30 ở người không đeo kính; nếu dùng ngưỡng cứng 0.20 sẽ báo nhầm hàng loạt. Tương tự ở MAR, người nói chuyện (`cab_1005`, `talk`) có MAR tới `0.29`, còn ngáp thật (`cab_1008`, `I-019`) có MAR ~`0.95`, nên ngưỡng `0.50` liên tục ≥ 10 frame lọc sạch tiếng ồn nói chuyện.
 3. **Lỗi có thể bỏ lọt ở mảng DMS**:
    - Cờ `ear_vs_nhan` chỉ kiểm chiều `eye=open` nhưng mắt nhắm (hoặc landmark sụp); trường hợp ngược lại (`eye=closed` nhưng mắt mở thật) nếu xảy ra ở đoạn ngắn < 16 frame không có sự kiện, hoặc sai nhãn `head`/`gaze` (ví dụ `gaze=mirror` bị ghi `road`) không có thước đo hình học trực tiếp như EAR/MAR nên vẫn cần kiểm mẫu tay ngẫu nhiên ngoài cờ.
